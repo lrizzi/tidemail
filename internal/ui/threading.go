@@ -45,6 +45,49 @@ func (m *Model) conversationView() conversationView {
 	return conversationView{}
 }
 
+// listOldestFirst reports whether the visible list runs oldest to newest.
+// Needs You, Waiting on Them, and Snoozed keep their own ranking.
+func (m *Model) listOldestFirst() bool {
+	return m.cfg.Display.OldestFirst && !m.rankedView()
+}
+
+// rankedView reports whether the list is a view with its own order. Search
+// results replace such a view and sort like ordinary mail.
+func (m *Model) rankedView() bool {
+	return !m.searchActive() && (m.selectedNeedsYou() || m.selectedWaiting() || m.selectedSnoozed())
+}
+
+// messageLess orders mail by the starred-first and unread-first groups, then
+// by date in the requested direction.
+func (m *Model) messageLess(a, b db.Message, oldestFirst bool) bool {
+	if m.starredFirst && a.Starred != b.Starred {
+		return a.Starred
+	}
+	if m.cfg.Display.UnreadFirst && m.sortsAsRead(a) != m.sortsAsRead(b) {
+		return !m.sortsAsRead(a)
+	}
+	if oldestFirst {
+		a, b = b, a
+	}
+	if !a.Date.Equal(b.Date) {
+		return a.Date.After(b.Date)
+	}
+	return a.ID > b.ID
+}
+
+// moveToListStart puts the cursor where a newly opened list starts: the
+// bottom row when it runs oldest first, the top row otherwise.
+func (m *Model) moveToListStart() {
+	m.messageCursor, m.listOffset = 0, 0
+	if m.listOldestFirst() {
+		m.messageCursor = m.activeMessageRowCount() - 1
+		if m.selectedDraftsMailbox() {
+			m.messageCursor = len(m.drafts) - 1
+		}
+	}
+	m.keepMessageCursorVisible()
+}
+
 func (m *Model) rebuildMessageThreads() {
 	if !m.threadedMessagesEnabled() {
 		m.messageThreads = nil
@@ -53,7 +96,7 @@ func (m *Model) rebuildMessageThreads() {
 		return
 	}
 	threads := buildMessageThreads(m.filteredMessages)
-	virtual := m.selectedNeedsYou() || m.selectedWaiting() || m.selectedSnoozed()
+	virtual := m.rankedView()
 	var positions map[int64]int
 	if virtual {
 		positions = make(map[int64]int, len(m.filteredMessages))
@@ -61,25 +104,18 @@ func (m *Model) rebuildMessageThreads() {
 			positions[msg.ID] = i
 		}
 	}
-	less := func(a, b db.Message) bool {
+	less := func(a, b db.Message, oldestFirst bool) bool {
 		if virtual {
 			return positions[a.ID] < positions[b.ID]
 		}
-		if m.starredFirst && a.Starred != b.Starred {
-			return a.Starred
-		}
-		if m.cfg.Display.UnreadFirst && m.sortsAsRead(a) != m.sortsAsRead(b) {
-			return !m.sortsAsRead(a)
-		}
-		if !a.Date.Equal(b.Date) {
-			return a.Date.After(b.Date)
-		}
-		return a.ID > b.ID
+		return m.messageLess(a, b, oldestFirst)
 	}
 	// A conversation's place in the list is decided by the message that ranks
 	// first under the list ordering. The parent is its oldest message (or its
 	// newest with conversation_newest_parent), whatever the ordering, so
-	// reordering the list never reparents a conversation.
+	// reordering the list never reparents a conversation. The lead ranks newest
+	// first even when the list runs oldest first, so a conversation sits where
+	// its latest mail does.
 	type rankedThread struct {
 		thread messageThread
 		lead   db.Message
@@ -88,7 +124,7 @@ func (m *Model) rebuildMessageThreads() {
 	for i, t := range threads {
 		lead := t.Messages[0]
 		for _, msg := range t.Messages[1:] {
-			if less(msg, lead) {
+			if less(msg, lead, false) {
 				lead = msg
 			}
 		}
@@ -100,11 +136,12 @@ func (m *Model) rebuildMessageThreads() {
 		t.Representative = t.Messages[0]
 		ranked[i] = rankedThread{thread: t, lead: lead}
 	}
+	oldestFirst := m.listOldestFirst()
 	sort.SliceStable(ranked, func(i, j int) bool {
 		if m.starredFirst && threadStarred(ranked[i].thread) != threadStarred(ranked[j].thread) {
 			return threadStarred(ranked[i].thread)
 		}
-		return less(ranked[i].lead, ranked[j].lead)
+		return less(ranked[i].lead, ranked[j].lead, oldestFirst)
 	})
 	for i := range ranked {
 		threads[i] = ranked[i].thread
@@ -239,6 +276,12 @@ func (m *Model) toggleCurrentConversation() bool {
 	}
 	m.rebuildMessageRows()
 	m.messageCursor = m.indexOfFilteredMessage(id)
+	if !expanded && m.listOldestFirst() {
+		// The cursor usually rests on the bottom line here: scroll the newly
+		// shown messages into view, as far as the parent row allows.
+		last := m.messageCursor + thread.Count - 1
+		m.listOffset = min(m.messageCursor, max(m.listOffset, last-max(1, m.articleRowsVisible())+1))
+	}
 	m.keepMessageCursorVisible()
 	return true
 }
@@ -250,8 +293,14 @@ func (m *Model) keepMessageCursorVisible() {
 		count = len(m.drafts)
 	}
 	m.messageCursor = clamp(m.messageCursor, 0, max(0, count-1))
-	m.listOffset = clamp(m.listOffset, 0, max(0, count-1))
 	visible := max(1, m.articleRowsVisible())
+	maxOffset := max(0, count-1)
+	if m.cfg.Display.OldestFirst {
+		// Work happens at the bottom here: removing rows must pull older mail
+		// into view instead of leaving blank lines under the last row.
+		maxOffset = max(0, count-visible)
+	}
+	m.listOffset = clamp(m.listOffset, 0, maxOffset)
 	if m.messageCursor < m.listOffset {
 		m.listOffset = m.messageCursor
 	} else if m.messageCursor >= m.listOffset+visible {

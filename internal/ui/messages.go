@@ -368,11 +368,18 @@ func (m *Model) applyFilterPreservingCollapsed(collapsed bool) {
 			}
 		}
 	}
+	if m.listOldestFirst() {
+		// filtered is this call's own copy, so m.messages keeps its order.
+		sort.SliceStable(filtered, func(i, j int) bool { return m.messageLess(filtered[i], filtered[j], true) })
+	}
 	m.filteredMessages = filtered
 	m.sortFilteredStarred()
 	m.rebuildMessageThreads()
 	if idx := m.indexOfMessageSelection(selectedID, collapsed); idx >= 0 {
 		m.messageCursor = idx
+	} else if selectedID == 0 && m.cfg.Display.OldestFirst && !m.selectedDraftsMailbox() {
+		// Nothing was selected in this view yet. Drafts place their own cursor.
+		m.moveToListStart()
 	}
 	m.keepMessageCursorVisible()
 }

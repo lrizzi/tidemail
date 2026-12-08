@@ -228,6 +228,17 @@ first. As you type, TideMail searches the subjects, senders, recipients, and
 bodies of cached mail across all accounts and folders. Saving Settings refreshes
 the results for an open search.
 
+To read your mail oldest to newest, turn on **Settings → Display → Message
+list → Oldest first** (`oldest_first = true` under `[display]`; off by default).
+The newest message is then at the bottom, and opening a folder, the Unified
+Inbox, or search results starts with the bottom row highlighted. Drafts follow
+the same order. New mail arrives below; the highlight stays on the message you
+had selected. Moving up past the first row loads older mail from the server, in
+place of moving down past the last row. Unread First and Starred First still
+place their messages at the top, oldest first within each group. A grouped
+conversation is placed by its newest message. Needs You, Waiting on Them, and
+Snoozed keep their own order and start at the top.
+
 To find older mail that has yet to download, search the mail servers: press `/`,
 type your query, then press `Ctrl+G`. With mouse support on, you can click
 **search servers** in the status bar instead. You can also run **Search mail
@@ -309,7 +320,7 @@ read state. Turn on **Settings → Display → Newest message is the parent**
 is the newest message and the children run newest to oldest. Either way the
 setting never moves a conversation in the list. Those only decide where the whole conversation sits in the list:
 the conversation is placed by the message that ranks first (with Unread First,
-an unread message ranks before read ones, newest first within each group). A
+an unread message ranks before read ones, newest first within each group, also when the list is Oldest first). A
 message marked read when you open it keeps its place until you leave the reader
 (see Pending read/unread changes). Starred First retains
 its priority; Needs You, Waiting on Them, and Snoozed retain their view ordering.
@@ -1637,7 +1648,7 @@ plugin, see [`plugins.md`](plugins.md) and the Plugin API v1 docs in
 | `Shift+J` / `Shift+K` in Accounts | Move the highlighted account down / up the list |
 | `Ctrl+T` in the account form | Test the connection without saving |
 | `Ctrl+L` in the account form | Look up a Custom account's servers from its email domain (DNS SRV, MX, then HTTPS autoconfig) |
-| `PgDn` / `PgUp` or `Shift+J` / `Shift+K` | Page down / up in the message list and the reading pane. In the message list the cursor moves a screenful; at the last row it loads older mail like `Down`. In the reading pane the page keeps one line of overlap and, with the focus line on, moves the highlight. In Accounts, `Shift+J` / `Shift+K` still reorder instead. |
+| `PgDn` / `PgUp` or `Shift+J` / `Shift+K` | Page down / up in the message list and the reading pane. In the message list the cursor moves a screenful; at the last row it loads older mail like `Down` (with Oldest first on, at the first row like `Up`). In the reading pane the page keeps one line of overlap and, with the focus line on, moves the highlight. In Accounts, `Shift+J` / `Shift+K` still reorder instead. |
 | `Ctrl+J` / `Ctrl+K` | With the message list focused and a message open, scroll the reading pane down / up one row. The list cursor, focus, and open message do not change; with nothing open the keys do nothing. Needs a terminal that sends Ctrl+J as a line feed distinct from `Enter` (kitty, tmux, and most others do). |
 | `s` | Sync current mailbox (Unified Inbox: syncs all inboxes and included folders) |
 | `Enter` on a conversation parent | Expand/collapse; `Right` / `l` or `Tab` opens its email in the reader |
@@ -1951,7 +1962,7 @@ act on clicks.
 Turning mouse support on trades away your terminal's native click-drag text
 selection while it's enabled.
 
-- Display: theme, icons, support reminder, tag style and colors, message tags (header row, tag names and colors), Needs You and Waiting on Them sidebar rows, date format, mark-read behavior, focus line, show sender, unread-first ordering, actionable links, reading width, browser command, density, show email headers, desktop notifications, mouse support, and quit confirmation. On Linux, a notification for new mail includes **Mark Read**, **Delete**, and **Read** actions. Mark Read and Delete cover every message when more than one arrives at once; Delete uses the normal six-second undo window. Read opens the first unread message in TideMail. Dismiss the notification to ignore it.
+- Display: theme, icons, support reminder, tag style and colors, message tags (header row, tag names and colors), Needs You and Waiting on Them sidebar rows, date format, mark-read behavior, focus line, show sender, oldest-first and unread-first ordering, actionable links, reading width, browser command, density, show email headers, desktop notifications, mouse support, and quit confirmation. On Linux, a notification for new mail includes **Mark Read**, **Delete**, and **Read** actions. Mark Read and Delete cover every message when more than one arrives at once; Delete uses the normal six-second undo window. Read opens the first unread message in TideMail. Dismiss the notification to ignore it.
 
   The Read button or clicking the notification body opens the first unread notified message in the reader,
   clears search and unread-only filters, and follows **Mark read on open**. On

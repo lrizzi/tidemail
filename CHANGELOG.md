@@ -8,6 +8,9 @@ All notable changes to TideMail are documented in this file.
 
 ### Added
 
+- "Oldest first" under Settings → Display → Message list (`oldest_first` in
+  `config.toml`, off by default): lists mail oldest to newest and starts with the
+  bottom row highlighted. Moving up past the first row loads older mail.
 - A separate SMTP password. Set **SMTP Password** under Advanced in the account
   form (or `smtp_password` in `config.toml`) when your provider issues one
   password for IMAP and another for SMTP; it overrides `password` for SMTP only,

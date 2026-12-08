@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -1189,6 +1190,8 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// background sync) doesn't yank the list back to the top mid-triage.
 			prevCursor := m.messageCursor
 			prevOffset := m.listOffset
+			visibleRows := max(1, m.articleRowsVisible())
+			prevAtBottom := prevOffset+visibleRows >= m.activeMessageRowCount()
 			collapsed := m.preserveCollapsedReadSelection(msg.ReadReloadIDs)
 			var focusedID int64
 			if cur := m.currentRowMessage(); cur != nil && m.conversationView() == m.expansionView {
@@ -1217,12 +1220,21 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				rowCount = m.activeMessageRowCount() // revealing a child can add rows
 				m.messageCursor = clamp(m.messageCursor, 0, max(0, rowCount-1))
 				m.listOffset = clamp(m.listOffset, 0, max(0, rowCount-1))
+			case m.selectedDraftsMailbox():
+				// The cursor counts local drafts here, not these messages.
+				m.messageCursor, m.listOffset = prevCursor, prevOffset
+			case focusedID == 0 && m.cfg.Display.OldestFirst:
+				// A newly opened list: applyFilter already chose the start row.
 			case focusedID != 0 && m.indexOfMessageSelection(focusedID, collapsed) >= 0:
 				// The focused row survived: keep it on the same screen line by
 				// shifting the scroll offset with it.
 				idx := m.indexOfMessageSelection(focusedID, collapsed)
 				shifted := prevOffset + (idx - prevCursor)
-				if prevOffset == 0 {
+				if prevAtBottom && m.listOldestFirst() {
+					// New mail lands below the last row in this order, so a
+					// view resting at the bottom follows it down.
+					shifted = rowCount - visibleRows
+				} else if prevOffset == 0 {
 					// Already at the top: mail that arrived above the focused
 					// row should come into view, not push the view down past
 					// it. Holding the offset costs the focused row its screen
@@ -1276,9 +1288,16 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.clearStatusCmd()
 		}
 		if selected := m.selectedMailbox(); selected != nil && selected.ID == msg.MailboxID {
+			opened := len(m.drafts) == 0
 			m.drafts = msg.Drafts
-			m.messageCursor = clamp(m.messageCursor, 0, max(0, len(m.drafts)-1))
-			m.listOffset = clamp(m.listOffset, 0, max(0, len(m.drafts)-1))
+			if m.cfg.Display.OldestFirst {
+				slices.Reverse(m.drafts)
+			}
+			if opened && m.cfg.Display.OldestFirst {
+				m.moveToListStart()
+			} else {
+				m.keepMessageCursorVisible()
+			}
 			m.setViewportForCurrentRow()
 		}
 		return m, nil
@@ -1382,9 +1401,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.setStatus(fmt.Sprintf("loaded %d older", msg.Count), false)
 		cmds := []tea.Cmd{m.clearStatusCmd()}
-		// Reload so the newly-cached page appears below the current row. The
-		// cursor is left where it is: the user was at the bottom, and the new
-		// messages land underneath them.
+		// Reload so the newly-cached page appears past the current row: below
+		// it, or above it when the list runs oldest first. The selection stays
+		// on the same message.
 		if selected := m.selectedMailbox(); selected != nil && selected.ID == msg.MailboxID {
 			cmds = append(cmds, m.loadMailboxMessagesCmd(msg.MailboxID))
 		}
@@ -3109,6 +3128,7 @@ func (m Model) selectSidebarRow(idx int) (tea.Model, tea.Cmd) {
 	if m.searchActive() {
 		return m, focusCmd
 	}
+	m.drafts = nil // another folder's drafts; a Drafts folder loads its own
 	if cmd := m.virtualViewCmd(); cmd != nil {
 		return m, tea.Batch(focusCmd, cmd)
 	}
@@ -3165,6 +3185,22 @@ func (m Model) selectMessageRow(idx int) (tea.Model, tea.Cmd) {
 	return m, focusCmd
 }
 
+// pageInOlderMailCmd pages further back into server history when the cursor
+// moves past the oldest end of the list: the last row, or the first row when
+// the list runs oldest first. The initial sync only caches the most recent
+// window, so without this the archive just stops. Search results and the
+// unified inbox span mailboxes and have no single paging cursor, so they are
+// left alone.
+func (m *Model) pageInOlderMailCmd() tea.Cmd {
+	if m.searchActive() || m.selectedUnifiedInbox() || m.selectedNeedsYou() || m.selectedWaiting() || m.selectedSnoozed() || m.selectedDraftsMailbox() {
+		return nil
+	}
+	if selected := m.selectedMailbox(); selected != nil {
+		return m.loadOlderMessagesCmd(selected.ID)
+	}
+	return nil
+}
+
 func (m Model) handleUp() (tea.Model, tea.Cmd) {
 	switch m.focused {
 	case paneAccounts:
@@ -3174,6 +3210,9 @@ func (m Model) handleUp() (tea.Model, tea.Cmd) {
 	case paneMessages:
 		if m.messageCursor > 0 {
 			return m.selectMessageRow(m.messageCursor - 1)
+		}
+		if m.listOldestFirst() {
+			return m, m.pageInOlderMailCmd()
 		}
 	case paneContent:
 		if m.cfg.Display.FocusLine {
@@ -3199,14 +3238,8 @@ func (m Model) handleDown() (tea.Model, tea.Cmd) {
 		if m.messageCursor < count-1 {
 			return m.selectMessageRow(m.messageCursor + 1)
 		}
-		// At the last row: page further back into server history. The initial
-		// sync only caches the most recent window, so without this the archive
-		// just stops. Search results and the unified inbox span mailboxes and
-		// have no single paging cursor, so they are left alone.
-		if !m.searchActive() && !m.selectedUnifiedInbox() && !m.selectedNeedsYou() && !m.selectedWaiting() && !m.selectedSnoozed() && !m.selectedDraftsMailbox() {
-			if selected := m.selectedMailbox(); selected != nil {
-				return m, m.loadOlderMessagesCmd(selected.ID)
-			}
+		if !m.listOldestFirst() {
+			return m, m.pageInOlderMailCmd()
 		}
 	case paneContent:
 		if m.cfg.Display.FocusLine {
@@ -3238,7 +3271,8 @@ func (m Model) handlePage(dir int) (tea.Model, tea.Cmd) {
 				// Already on the last row: same as Down, which pages in older mail.
 				return m.handleDown()
 			}
-			return m, nil
+			// Same as Up, which pages in older mail when the list is oldest first.
+			return m.handleUp()
 		}
 		return m.selectMessageRow(idx)
 	case paneContent:
@@ -3948,7 +3982,12 @@ func (m Model) updateSettings(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if msg := m.currentRowMessage(); msg != nil {
 				m.pendingSelectMessageID = msg.ID
 			}
+			prevOldestFirst := m.cfg.Display.OldestFirst
 			m.cfg = m.settings.ApplyTo(m.cfg)
+			if m.cfg.Display.OldestFirst != prevOldestFirst {
+				// The list was turned over: start at its new starting row.
+				m.pendingSelectMessageID = 0
+			}
 			m.applyImageSetting()
 			m.showUnreadOnly = m.cfg.Display.DefaultUnreadOnly
 			m.starredFirst = m.cfg.Display.StarredFirst

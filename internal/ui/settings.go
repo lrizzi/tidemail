@@ -48,6 +48,7 @@ const (
 	sfDefaultUnreadOnly
 	sfUnreadFirst
 	sfStarredFirst
+	sfOldestFirst
 	sfActionableLinks
 	sfFilterLinks
 	sfImages
@@ -360,6 +361,7 @@ type Settings struct {
 	conversationNewestParent bool
 	defaultUnreadOnly        bool
 	unreadFirst              bool
+	oldestFirst              bool
 	starredFirst             bool
 	actionableLinks          bool
 	imagesOff                bool
@@ -505,6 +507,7 @@ func newSettings(cfg config.Config, updateState settingsUpdateState) Settings {
 		conversationNewestParent: cfg.Display.ConversationNewestParent,
 		defaultUnreadOnly:        cfg.Display.DefaultUnreadOnly,
 		unreadFirst:              cfg.Display.UnreadFirst,
+		oldestFirst:              cfg.Display.OldestFirst,
 		starredFirst:             cfg.Display.StarredFirst,
 		actionableLinks:          cfg.Display.ActionableLinks,
 		filterLinks:              cfg.Display.FilterLinks,
@@ -608,6 +611,7 @@ func (s Settings) ApplyTo(cfg config.Config) config.Config {
 	cfg.Display.ConversationNewestParent = s.conversationNewestParent
 	cfg.Display.DefaultUnreadOnly = s.defaultUnreadOnly
 	cfg.Display.UnreadFirst = s.unreadFirst
+	cfg.Display.OldestFirst = s.oldestFirst
 	cfg.Display.StarredFirst = s.starredFirst
 	cfg.Display.ActionableLinks = s.actionableLinks
 	cfg.Display.Images = "auto"
@@ -883,7 +887,7 @@ func (s Settings) sectionFields(section settingsSection) []settingsField {
 		if config.IsRetroTerminalTheme(s.themeName) {
 			fields = append(fields, sfRetroBg, sfRetroFg, sfRetroAccent)
 		}
-		fields = append(fields, sfShowSender, sfThreadedConversations, sfConversationNewestParent, sfDefaultUnreadOnly, sfUnreadFirst, sfStarredFirst)
+		fields = append(fields, sfShowSender, sfThreadedConversations, sfConversationNewestParent, sfDefaultUnreadOnly, sfOldestFirst, sfUnreadFirst, sfStarredFirst)
 		fields = append(fields, sfReadingWidth, sfShowHeaders, sfMarkReadOnOpen, sfMarkReadOnFocus, sfActionableLinks, sfFilterLinks, sfImages)
 		return fields
 	case ssGeneral:
@@ -1636,6 +1640,15 @@ func (s Settings) Update(msg tea.Msg, keys KeyMap) (Settings, tea.Cmd, bool) {
 			s.setFocusedField(s.prevField())
 		}
 
+	case sfOldestFirst:
+		if keyMatches(key, keys.Space) || keyMatches(key, keys.Enter) {
+			s.oldestFirst = !s.oldestFirst
+		} else if keyMatches(key, keys.Down) {
+			s.setFocusedField(s.nextField())
+		} else if keyMatches(key, keys.Up) {
+			s.setFocusedField(s.prevField())
+		}
+
 	case sfUnreadFirst:
 		if keyMatches(key, keys.Space) || keyMatches(key, keys.Enter) {
 			s.unreadFirst = !s.unreadFirst
@@ -2246,6 +2259,7 @@ func (s Settings) viewSectionBody(width int, chrome managerChrome) settingsSecti
 		b.addToggle("Newest message is the parent", s.conversationNewestParent, sfConversationNewestParent)
 		b.addFieldHint(sfConversationNewestParent, "With conversations grouped, the conversation row shows its newest message and children run newest to oldest. Off: the row shows the oldest message and children run oldest to newest. The list order of conversations does not change.")
 		b.addToggle("Default to unread only", s.defaultUnreadOnly, sfDefaultUnreadOnly)
+		b.addToggle("Oldest first", s.oldestFirst, sfOldestFirst)
 		b.addToggle("Unread first", s.unreadFirst, sfUnreadFirst)
 		b.addToggle("Starred first", s.starredFirst, sfStarredFirst)
 		b.addGroup("Reading")
@@ -3604,6 +3618,8 @@ func (s Settings) fieldHint(field settingsField) string {
 		return "← → to compare Pills (Square/Round/None), Compact, Plain, Glyph Pills (Round), and Tag icons; Round and Tag icons need a Nerd Font"
 	case sfShowSender:
 		return "show the sender's name in a column before the subject in the message list"
+	case sfOldestFirst:
+		return "list mail oldest to newest and start on the bottom row"
 	case sfThreadedConversations:
 		return "group related replies into one optional conversation row"
 	case sfNotifications:
